@@ -87,8 +87,18 @@ def run_ceph(node, args, timeout=300):
 
 
 def run_ceph_json(node, args, timeout=300):
-    """Run ``ceph <args>`` and parse JSON output."""
-    return json.loads(run_ceph(node, args, timeout=timeout))
+    """Run ``ceph <args>`` and parse JSON output.
+
+    ``cephadm shell`` can emit banner lines before the payload; locate the
+    first JSON object/array so ``json.loads`` does not fail on that noise.
+    """
+    out = run_ceph(node, args, timeout=timeout)
+    start_obj = out.find("{")
+    start_arr = out.find("[")
+    starts = [i for i in (start_obj, start_arr) if i >= 0]
+    if not starts:
+        raise RuntimeError(f"no JSON in ceph output for {args!r}: {out[:200]!r}")
+    return json.loads(out[min(starts) :])
 
 
 def ceph_config_set(node, section, option, value, timeout=120):
@@ -152,17 +162,27 @@ def wait_for_healthy(node, timeout=600, interval=15):
 # RGW service / daemon helpers
 # ---------------------------------------------------------------------------
 def get_rgw_daemons(node, service_id=None):
-    """List rgw daemons (name, hostname, status) via ceph orch ps."""
-    daemons = run_ceph_json(node, "orch ps --service-type rgw --format json")
+    """List rgw daemons (name, hostname, status) via ceph orch ps.
+
+    Tentacle/IBM ``orch ps`` takes ``--daemon_type`` (not ``--service-type``;
+    that flag is for ``orch ls``).
+    """
+    # --daemon_type (not --service-type): confirmed on IBM 20.2.1-324 / Tentacle.
+    daemons = run_ceph_json(node, "orch ps --daemon_type rgw --format json")
     result = []
     for d in daemons:
-        if service_id and not d["daemon_name"].startswith(f"rgw.{service_id}"):
+        name = d.get("daemon_name") or d.get("name") or ""
+        if service_id and not name.startswith(f"rgw.{service_id}"):
             continue
+        status_desc = (d.get("status_desc") or "").strip().lower()
+        # Some payloads use numeric status (1 == running) without status_desc.
+        if not status_desc and d.get("status") in (1, "1", "running"):
+            status_desc = "running"
         result.append(
             {
-                "daemon_name": d["daemon_name"],
-                "hostname": d["hostname"],
-                "status": d.get("status_desc", ""),
+                "daemon_name": name,
+                "hostname": d.get("hostname", ""),
+                "status": status_desc,
             }
         )
     return result
@@ -192,7 +212,11 @@ def restart_rgw_service(node, service_id, timeout=600):
             time.sleep(10)
             return daemons
         first_poll = False
-        log.info(f"waiting for rgw.{service_id} daemons to restart")
+        log.info(
+            "waiting for rgw.%s daemons to restart: %s",
+            service_id,
+            [(d["daemon_name"], d["status"]) for d in daemons],
+        )
     raise RuntimeError(f"rgw.{service_id} did not restart within {timeout}s")
 
 
