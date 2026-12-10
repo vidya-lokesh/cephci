@@ -1538,9 +1538,13 @@ def setup_cluster_access(cluster, target) -> None:
     Raises:
         CommandException    when a remote command fails to execute.
     """
-    node_commands = ["yum install -y ceph-common --nogpgcheck", "mkdir -p /etc/ceph"]
-    for command in node_commands:
-        target.exec_command(sudo=True, cmd=command)
+    # Skip yum when ceph-common is already present. An unpinned reinstall can upgrade a
+    # suite-pinned NEVRA (e.g. 20.2.1-324 on RHEL 9.2) to a newer build that needs a
+    # newer OPENSSL than the inventory provides.
+    out, _ = target.exec_command(cmd="rpm -q ceph-common", check_ec=False)
+    if not (out or "").strip().startswith("ceph-common-"):
+        target.exec_command(sudo=True, cmd="yum install -y ceph-common --nogpgcheck")
+    target.exec_command(sudo=True, cmd="mkdir -p /etc/ceph")
 
     installer_node = cluster.get_nodes(role="installer")[0]
     commands = [
