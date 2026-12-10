@@ -1518,6 +1518,56 @@ def authorize_cephuser_keys_across_clusters(clusters) -> None:
     _cephuser_keys_shared.add(cache_key)
 
 
+def _ceph_common_yum_spec(cluster, target) -> str:
+    """Return a yum install spec for ceph-common, pinned when possible.
+
+    Prefer an exact NEVRA already present on another cluster node (for example the
+    client package pinned by test_client). Else derive the same VR from pinned
+    cephadm on the installer (IBM ``.elNcp`` builds). Fall back to unpinned
+    ``ceph-common`` only when neither is available.
+    """
+    qf = (
+        r"%|EPOCH?{%{NAME}-%{EPOCH}:%{VERSION}-%{RELEASE}}"
+        r":{%{NAME}-%{VERSION}-%{RELEASE}}|"
+    )
+    for node in cluster.get_nodes():
+        out, _ = node.exec_command(
+            sudo=True, cmd=f"rpm -q --qf '{qf}' ceph-common", check_ec=False
+        )
+        line = (out or "").strip().splitlines()[0] if out else ""
+        if line.startswith("ceph-common-") and "not installed" not in line.lower():
+            log.info(
+                "Reusing installed ceph-common NEVRA %s for %s",
+                line,
+                getattr(target, "hostname", target),
+            )
+            return line
+
+    try:
+        installer = cluster.get_nodes(role="installer")[0]
+        adm_out, _ = installer.exec_command(
+            sudo=True, cmd=f"rpm -q --qf '{qf}' cephadm", check_ec=False
+        )
+        adm = (adm_out or "").strip().splitlines()[0] if adm_out else ""
+        # IBM Storage Ceph uses epoch + .elNcp (e.g. cephadm-2:20.2.1-324.el9cp).
+        if adm.startswith("cephadm-") and re.search(r"\.el\d+cp$", adm):
+            spec = "ceph-common-" + adm.split("cephadm-", 1)[1]
+            log.info(
+                "Deriving ceph-common pin %s from installer cephadm for %s",
+                spec,
+                getattr(target, "hostname", target),
+            )
+            return spec
+    except Exception as err:
+        log.debug("Could not derive ceph-common pin from installer cephadm: %s", err)
+
+    log.warning(
+        "No pinned ceph-common NEVRA found; installing unpinned on %s",
+        getattr(target, "hostname", target),
+    )
+    return "ceph-common"
+
+
 def setup_cluster_access(cluster, target) -> None:
     """
     Configures the target to communicate with the Ceph cluster.
@@ -1540,10 +1590,14 @@ def setup_cluster_access(cluster, target) -> None:
     """
     # Skip yum when ceph-common is already present. An unpinned reinstall can upgrade a
     # suite-pinned NEVRA (e.g. 20.2.1-324 on RHEL 9.2) to a newer build that needs a
-    # newer OPENSSL than the inventory provides.
+    # newer OPENSSL than the inventory provides. When missing, install a pinned NEVRA
+    # matching the client or installer cephadm build when available.
     out, _ = target.exec_command(cmd="rpm -q ceph-common", check_ec=False)
     if not (out or "").strip().startswith("ceph-common-"):
-        target.exec_command(sudo=True, cmd="yum install -y ceph-common --nogpgcheck")
+        pkg = _ceph_common_yum_spec(cluster, target)
+        target.exec_command(
+            sudo=True, cmd=f"yum install -y {pkg} --nogpgcheck"
+        )
     target.exec_command(sudo=True, cmd="mkdir -p /etc/ceph")
 
     installer_node = cluster.get_nodes(role="installer")[0]
@@ -2614,10 +2668,9 @@ def perform_env_setup(config, node, ceph_cluster):
     node.exec_command(cmd=f"sudo mkdir {config['test_folder']}")
     clone_the_repo(config, node, test_folder_path)
 
+    # setup_cluster_access installs ceph-common only if missing; do not reinstall
+    # unpinned here or a floating mirror can upgrade a pinned client NEVRA.
     setup_cluster_access(ceph_cluster, node)
-    node.exec_command(
-        sudo=True, cmd="yum install -y ceph-common --nogpgcheck", check_ec=False
-    )
 
     out, err = node.exec_command(cmd="ls -l venv", check_ec=False)
 
