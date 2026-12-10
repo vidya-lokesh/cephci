@@ -120,9 +120,6 @@ tests:
       polarion-id: CEPH-83574411
       module: sanity_rgw.py
       config:
-        # skip-if-set scripts for custom-config-1; clone once for the suite
-        git-url: https://github.com/yuva-gayam/ceph-qe-scripts.git
-        branch: master
         test-version: v2
         script-name: test_rgw_mfa.py
         config-file-name: test_rgw_mfa_multipart.yaml
