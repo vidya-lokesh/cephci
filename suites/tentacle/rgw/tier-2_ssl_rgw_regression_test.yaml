@@ -111,7 +111,8 @@ tests:
         id: client.1
         node: node6
         install_packages:
-          - ceph-common
+          # Pin z1 NEVRA; floating mirrors also offer 20.2.2-349 (OPENSSL_3.4 / breaks RHEL 9.2)
+          - ceph-common-2:20.2.1-324.el9cp
         copy_admin_keyring: true
       desc: Configure the RGW client system
       polarion-id: CEPH-83573758
