@@ -125,6 +125,9 @@ tests:
 
   - test:
       config:
+        # skip-if-set scripts for custom-config-1; clone once for the suite
+        git-url: https://github.com/yuva-gayam/ceph-qe-scripts.git
+        branch: master
         script-name: test_bucket_lifecycle_object_expiration_transition.py
         config-file-name: test_lc_with_prefix_dot.yaml
       desc: test lc with prefix containing dot

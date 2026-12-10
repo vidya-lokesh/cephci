@@ -98,6 +98,9 @@ tests:
   # Testing stage
   - test:
       config:
+        # skip-if-set scripts for custom-config-1; clone once for the suite
+        git-url: https://github.com/yuva-gayam/ceph-qe-scripts.git
+        branch: master
         script-name: test_Mbuckets_with_Nobjects.py
         config-file-name: test_Mbuckets_with_Nobjects.yaml
       desc: test to create "M" no of buckets and "N" no of objects

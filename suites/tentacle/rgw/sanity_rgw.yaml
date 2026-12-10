@@ -86,6 +86,9 @@ tests:
       polarion-id: CEPH-11019
       module: sanity_rgw.py
       config:
+        # skip-if-set scripts for custom-config-1; clone once for the suite
+        git-url: https://github.com/yuva-gayam/ceph-qe-scripts.git
+        branch: master
         script-name: test_swift_basic_ops.py
         config-file-name: test_swift_basic_ops.yaml
         run-on-rgw: true

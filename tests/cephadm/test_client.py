@@ -312,4 +312,13 @@ def run(ceph_cluster, **kw):
     orch = Orch(cluster=ceph_cluster, **config)
     method = MAP_[command]
     method(orch, config)
+
+    # Optional RGW config profile (Jenkins CUSTOM_CONFIG rgw_config_profile=...).
+    # Applied once after client add so the installer/client can run ceph commands.
+    if command == "add":
+        from tests.rgw.config_profiles import apply_rgw_config_profile
+
+        rc = apply_rgw_config_profile(ceph_cluster, kw.get("test_data") or {})
+        if rc:
+            return rc
     return 0
