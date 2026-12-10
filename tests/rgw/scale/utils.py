@@ -65,11 +65,25 @@ def _read(out):
 # ---------------------------------------------------------------------------
 # ceph / config helpers (run on a node with admin keyring)
 # ---------------------------------------------------------------------------
+def _ceph_cmd(args):
+    """Host ``ceph`` first; cephadm shell fallback for installer-only nodes."""
+    return f"ceph {args}", f"cephadm shell -- ceph {args}"
+
+
 def run_ceph(node, args, timeout=300):
-    """Run ``ceph <args>`` and return stdout; raise on failure."""
-    cmd = f"ceph {args}"
-    out, err = node.exec_command(sudo=True, cmd=cmd, timeout=timeout)
-    return _read(out).strip()
+    """Run ``ceph <args>`` and return stdout; raise on failure.
+
+    Cephadm installer hosts often have no host ``ceph`` binary (only
+    ``cephadm``). Fall back to ``cephadm shell`` like :func:`rgw_admin`.
+    """
+    host_cmd, shell_cmd = _ceph_cmd(args)
+    try:
+        out, err = node.exec_command(sudo=True, cmd=host_cmd, timeout=timeout)
+        return _read(out).strip()
+    except CommandFailed:
+        log.info("host ceph unavailable; retrying via cephadm shell")
+        out, err = node.exec_command(sudo=True, cmd=shell_cmd, timeout=timeout)
+        return _read(out).strip()
 
 
 def run_ceph_json(node, args, timeout=300):
@@ -79,20 +93,30 @@ def run_ceph_json(node, args, timeout=300):
 
 def ceph_config_set(node, section, option, value, timeout=120):
     """Set one option in the central config store."""
-    cmd = f"ceph config set {section} {option} '{value}'"
-    out, err = node.exec_command(sudo=True, cmd=cmd, timeout=timeout)
-    return _read(out)
+    args = f"config set {section} {option} '{value}'"
+    host_cmd, shell_cmd = _ceph_cmd(args)
+    try:
+        out, err = node.exec_command(sudo=True, cmd=host_cmd, timeout=timeout)
+        return _read(out)
+    except CommandFailed:
+        log.info("host ceph unavailable; retrying via cephadm shell")
+        out, err = node.exec_command(sudo=True, cmd=shell_cmd, timeout=timeout)
+        return _read(out)
 
 
 def ceph_config_get(node, who, option):
     """Effective value of an option for a daemon identity (from the store)."""
+    args = f"config get {who} {option}"
+    host_cmd, shell_cmd = _ceph_cmd(args)
     try:
-        out, _ = node.exec_command(
-            sudo=True, cmd=f"ceph config get {who} {option}", timeout=120
-        )
+        out, _ = node.exec_command(sudo=True, cmd=host_cmd, timeout=120)
         return _read(out).strip()
     except CommandFailed:
-        return None
+        try:
+            out, _ = node.exec_command(sudo=True, cmd=shell_cmd, timeout=120)
+            return _read(out).strip()
+        except CommandFailed:
+            return None
 
 
 def assert_option_accepted(node, option, section="global", value="true"):
