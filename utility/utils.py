@@ -2658,9 +2658,12 @@ def get_utilized_space(node, pool_name=None):
 
 
 def perform_env_setup(config, node, ceph_cluster):
+    # Temporary default for custom-config-1 / skip-if-set on this branch (same as
+    # sanity_rgw.py). Suite YAML may still override git-url / branch when needed.
     config["git-url"] = config.get(
-        "git-url", "https://github.com/red-hat-storage/ceph-qe-scripts.git"
+        "git-url", "https://github.com/yuva-gayam/ceph-qe-scripts.git"
     )
+    config["branch"] = config.get("branch", "master")
     config["test_folder"] = config.get("test_folder", "rgw-tests")
     test_folder_path = f"~/{config['test_folder']}"
     pip_cmd = "venv/bin/pip"
