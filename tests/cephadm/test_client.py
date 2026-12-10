@@ -92,6 +92,20 @@ def add(cls, config: Dict) -> None:
                 rhcs_version = "default"
 
             rhel_version = _node.distro_info["VERSION_ID"].split(".")[0]
+            # Simple suite path is node: node6 (no per-host release/tag). Still pin
+            # IBM client RPMs to the job manifest version so floating mirrors cannot
+            # pull a newer NEVRA (e.g. 349 / OPENSSL_3.4 on a RHEL 9.2 inventory).
+            if not _rpm_version:
+                _job_manifest = cls.config.get("manifest")
+                if _job_manifest and getattr(_job_manifest, "product", None) == "ibm":
+                    _rpm_version = utils.ibm_ceph_rpm_version_pin(
+                        _job_manifest.ceph_version, rhel_version
+                    )
+                    log.info(
+                        "Pinning IBM client RPMs to %s from job manifest on %s",
+                        _rpm_version,
+                        _node.hostname,
+                    )
             log.debug(
                 f"RHCS version : {rhcs_version} on host {_node.hostname}\n"
                 f"with RHEL major version as : {rhel_version}"
@@ -199,7 +213,8 @@ def add(cls, config: Dict) -> None:
                     setup_ibm_licence(_node, build_type=_manifest.build_type)
 
                 for pkg in config.get("install_packages"):
-                    if _rpm_version:
+                    # Skip if suite already passed a full NEVRA (contains epoch ':').
+                    if _rpm_version and ":" not in pkg:
                         pkg = f"{pkg}-{_rpm_version}"
                     _node.exec_command(
                         cmd=f"yum install -y --nogpgcheck {pkg}", sudo=True
