@@ -12,6 +12,9 @@ listener "tcp" {
   tls_disable = true
 }
 
+# Containers often lack mlock privileges even with IPC_LOCK; avoid startup hangs.
+disable_mlock = true
+
 api_addr = "http://{{ vault_addr }}:8200"
 ui = true
 """
@@ -29,7 +32,7 @@ ExecStart=/usr/bin/podman run --name {{ container_name }} \\
   -v /vault/config:/vault/config:Z \\
   -v /vault/data:/vault/data:Z \\
   --cap-add=IPC_LOCK \\
-  {{ image }} server
+  {{ image }} server -config=/vault/config/vault.hcl
 ExecStop=/usr/bin/podman stop -t 10 {{ container_name }}
 Restart=on-failure
 RestartSec=10

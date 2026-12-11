@@ -40,8 +40,6 @@ import json
 import time
 from typing import Dict, Tuple
 
-import requests
-
 from ceph.ceph import Ceph, CephNode
 from cli.vault.vault import Vault
 from utility.log import Log
@@ -201,7 +199,11 @@ def _deploy_vault_server(cluster: Ceph, config: Dict) -> Tuple[str, Dict]:
 
 
 def _wait_for_vault(vault: Vault, node: CephNode, timeout: int = 120) -> None:
-    """Wait for Vault container to be running and API to be reachable."""
+    """Wait for Vault container to be running and API to be reachable.
+
+    Probes ``127.0.0.1:8200`` over SSH on the Vault host so the Jenkins
+    executor does not need inbound access to client port 8200 (IBM Cloud).
+    """
     out, _ = node.exec_command(
         sudo=True, cmd="systemctl is-active vault-server", check_ec=False
     )
@@ -219,11 +221,11 @@ def _wait_for_vault(vault: Vault, node: CephNode, timeout: int = 120) -> None:
     last_err = None
     while time.time() < deadline:
         try:
-            resp = requests.get(
-                f"{vault.vault_url}/v1/sys/health",
-                timeout=5,
+            code = vault.probe_local_health(timeout=5)
+            LOG.info(
+                f"Vault is reachable via SSH localhost "
+                f"(HTTP {code}; public URL {vault.vault_url})"
             )
-            LOG.info(f"Vault is reachable (HTTP {resp.status_code})")
             return
         except Exception as e:
             last_err = e
@@ -234,8 +236,15 @@ def _wait_for_vault(vault: Vault, node: CephNode, timeout: int = 120) -> None:
         sudo=True, cmd="podman ps -a --filter name=vault-server", check_ec=False
     )
     LOG.error(f"Container status: {out}")
+    journal, _ = node.exec_command(
+        sudo=True,
+        cmd="journalctl -u vault-server --no-pager -n 40",
+        check_ec=False,
+    )
+    LOG.error(f"vault-server journal:\n{journal}")
     raise RuntimeError(
-        f"Vault not reachable at {vault.vault_url} after {timeout}s: {last_err}"
+        f"Vault not reachable via SSH localhost on {node.shortname} "
+        f"after {timeout}s (public URL {vault.vault_url}): {last_err}"
     )
 
 
