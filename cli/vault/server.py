@@ -32,7 +32,7 @@ ExecStart=/usr/bin/podman run --name {{ container_name }} \\
   -v /vault/config:/vault/config:Z \\
   -v /vault/data:/vault/data:Z \\
   --cap-add=IPC_LOCK \\
-  {{ image }} server -config=/vault/config/vault.hcl
+  {{ image }} server
 ExecStop=/usr/bin/podman stop -t 10 {{ container_name }}
 Restart=on-failure
 RestartSec=10
