@@ -73,8 +73,9 @@ tests:
         id: client.1
         node: node6
         install_packages:
-          # Pin z1 NEVRA; floating mirrors also offer 20.2.2-349 (OPENSSL_3.4 / breaks RHEL 9.2)
-          - ceph-common-2:20.2.1-324.el9cp
+          # test_client pins IBM NEVRA from the job manifest (released/z2 → 20.2.1-405).
+          # Avoid hardcoding a z1 NEVRA or leaving unpinned (floating mirrors offer 349).
+          - ceph-common
         copy_admin_keyring: true
       desc: Configure the RGW client system
       destroy-cluster: false

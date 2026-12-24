@@ -11,7 +11,11 @@ from ceph.rados.rados_bench import RadosBench
 from ceph.utils import is_legacy_container_present, mgr_accept_license, remove_repos
 from cephci.utils.build_info import CephTestManifest
 from utility.log import Log
-from utility.utils import resolve_registry_host, resolve_registry_login
+from utility.utils import (
+    ibm_ceph_rpm_version_pin,
+    resolve_registry_host,
+    resolve_registry_login,
+)
 
 log = Log(__name__)
 
@@ -139,13 +143,28 @@ def run(ceph_cluster, **kwargs) -> int:
         # Set repo to newer RPMs
         orch.set_tool_repo()
 
-        # Update cephadm rpms
-        orch.install(
-            **{
-                "upgrade": True,
-                "upgrade_client": config.get("upgrade_client", True),
-            }
-        )
+        # Update cephadm rpms. For IBM builds without HOTFIX_REPO, pin the host
+        # NEVRA to the target manifest version so floating Tools mirrors cannot
+        # pull a newer package (e.g. 20.2.2-349 / OPENSSL_3.4 on RHEL 9.2) while
+        # the container image upgrade still proceeds via CONTAINER_IMAGE.
+        install_kwargs = {
+            "upgrade": True,
+            "upgrade_client": config.get("upgrade_client", True),
+        }
+        if (
+            product == "ibm"
+            and not config.get("hotfix_repo")
+            and getattr(ctm, "ceph_version", None)
+        ):
+            os_major = str(config.get("platform", "rhel-9")).split("-")[-1]
+            install_kwargs["rpm_version"] = ibm_ceph_rpm_version_pin(
+                ctm.ceph_version, os_major
+            )
+            log.info(
+                "Pinning IBM host RPM upgrade to %s",
+                install_kwargs["rpm_version"],
+            )
+        orch.install(**install_kwargs)
 
         # Authenticate against upgrade image registry (host-keyed registries:)
         _login_upgrade_registry(orch, ceph_cluster, config)
